@@ -67,16 +67,21 @@ echo "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> /root/.bashrc
 ####################################
 # Java (required for Jenkins)
 ####################################
-echo "--- Installing Java ---"
-apt-get install -y fontconfig openjdk-17-jre
+echo "--- Installing Java 21 ---"
+apt-get update -y
+apt-get install -y fontconfig openjdk-21-jre
+echo "--- Java 21 installed ---"
 
 ####################################
 # Jenkins
 ####################################
 echo "--- Installing Jenkins ---"
-curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key | tee /usr/share/keyrings/jenkins-keyring.asc > /dev/null
-echo "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/" \
-  > /etc/apt/sources.list.d/jenkins.list
+mkdir -p /etc/apt/keyrings
+wget -O /etc/apt/keyrings/jenkins-keyring.asc \
+  https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+echo "deb [signed-by=/etc/apt/keyrings/jenkins-keyring.asc]" \
+  https://pkg.jenkins.io/debian-stable binary/ | tee \
+  /etc/apt/sources.list.d/jenkins.list > /dev/null
 apt-get update -y
 apt-get install -y jenkins
 
@@ -133,7 +138,7 @@ chown -R jenkins:jenkins $JENKINS_HOME/plugins
 echo "--- Writing JCasC configuration ---"
 mkdir -p /var/lib/jenkins/casc_configs
 
-cat > /var/lib/jenkins/casc_configs/jenkins.yaml << 'JCASC'
+cat > /var/lib/jenkins/casc_configs/jenkins.yaml << JCASC
 jenkins:
   systemMessage: "DevOps Challenge — ${project_name} [${environment}] — Auto Configured via JCasC"
   numExecutors: 2
@@ -201,9 +206,13 @@ jobs:
       }
 JCASC
 
-# Point Jenkins to JCasC config
-echo 'JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Dcasc.jenkins.config=/var/lib/jenkins/casc_configs"' \
-  >> /etc/default/jenkins
+# Configure Jenkins to use JCasC via systemd override
+mkdir -p /etc/systemd/system/jenkins.service.d
+cat > /etc/systemd/system/jenkins.service.d/override.conf << EOF
+[Service]
+Environment="JAVA_OPTS=-Djenkins.install.runSetupWizard=false -Dcasc.jenkins.config=/var/lib/jenkins/casc_configs"
+EOF
+systemctl daemon-reload
 
 chown -R jenkins:jenkins /var/lib/jenkins/casc_configs
 
