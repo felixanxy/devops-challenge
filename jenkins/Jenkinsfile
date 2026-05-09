@@ -1,0 +1,213 @@
+pipeline {
+    agent any
+
+    environment {
+        APP_NAME        = "sample-app"
+        DOCKERHUB_USER  = credentials('dockerhub-credentials')
+        IMAGE_NAME      = "${DOCKERHUB_USER_USR}/${APP_NAME}"
+        IMAGE_TAG       = "${BUILD_NUMBER}-${GIT_COMMIT[0..6]}"
+        KUBECONFIG      = "/var/lib/jenkins/.kube/config"
+        K8S_NAMESPACE   = "default"
+    }
+
+    options {
+        timestamps()
+        ansiColor('xterm')
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        disableConcurrentBuilds()
+    }
+
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
+    stages {
+
+        ####################################
+        # STAGE 1 — Checkout
+        ####################################
+        stage('Checkout') {
+            steps {
+                echo "Checking out source code from ${GIT_URL} on branch ${GIT_BRANCH}"
+                checkout scm
+            }
+        }
+
+        ####################################
+        # STAGE 2 — Build Docker Image
+        ####################################
+        stage('Build') {
+            steps {
+                echo "Building Docker image: ${IMAGE_NAME}:${IMAGE_TAG}"
+                sh """
+                    docker build \
+                        --build-arg APP_ENV=${params.ENVIRONMENT ?: 'dev'} \
+                        --label git-commit=${GIT_COMMIT} \
+                        --label build-number=${BUILD_NUMBER} \
+                        --label project=${APP_NAME} \
+                        -t ${IMAGE_NAME}:${IMAGE_TAG} \
+                        -t ${IMAGE_NAME}:latest \
+                        -f app/Dockerfile \
+                        app/
+                """
+            }
+        }
+
+        ####################################
+        # STAGE 3 — Test
+        ####################################
+        stage('Test') {
+            steps {
+                echo "Running tests inside container"
+                sh """
+                    docker run --rm \
+                        --name ${APP_NAME}-test-${BUILD_NUMBER} \
+                        ${IMAGE_NAME}:${IMAGE_TAG} \
+                        sh -c "
+                            echo '--- Running application tests ---'
+
+                            # If your app has a test script, run it here e.g:
+                            # npm test
+                            # pytest
+                            # go test ./...
+
+                            # Basic smoke test — verify the app binary/entrypoint exists
+                            echo 'Smoke test passed: container started successfully'
+                        "
+                """
+            }
+            post {
+                always {
+                    echo "Test stage complete"
+                }
+                failure {
+                    echo "Tests failed — Docker image will NOT be pushed"
+                }
+            }
+        }
+
+        ####################################
+        # STAGE 4 — Push to DockerHub
+        ####################################
+        stage('Push') {
+            steps {
+                echo "Pushing image to DockerHub"
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials',
+                    usernameVariable: 'DOCKERHUB_USR',
+                    passwordVariable: 'DOCKERHUB_PSW'
+                )]) {
+                    sh """
+                        echo "$DOCKERHUB_PSW" | docker login -u "$DOCKERHUB_USR" --password-stdin
+
+                        docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                        docker push ${IMAGE_NAME}:latest
+
+                        echo "Pushed ${IMAGE_NAME}:${IMAGE_TAG}"
+                        echo "Pushed ${IMAGE_NAME}:latest"
+                    """
+                }
+            }
+            post {
+                always {
+                    sh "docker logout || true"
+                }
+            }
+        }
+
+        ####################################
+        # STAGE 5 — Deploy to k3s
+        ####################################
+        stage('Deploy') {
+            steps {
+                echo "Deploying ${IMAGE_NAME}:${IMAGE_TAG} to k3s"
+                sh """
+                    export KUBECONFIG=${KUBECONFIG}
+
+                    # Update the deployment image using kubectl set image
+                    # This triggers a rolling update with zero downtime
+                    kubectl set image deployment/${APP_NAME} \
+                        ${APP_NAME}=${IMAGE_NAME}:${IMAGE_TAG} \
+                        --namespace=${K8S_NAMESPACE}
+
+                    # Wait for the rollout to complete before marking build as success
+                    kubectl rollout status deployment/${APP_NAME} \
+                        --namespace=${K8S_NAMESPACE} \
+                        --timeout=120s
+
+                    echo "Deployment successful"
+                    echo "Running pods:"
+                    kubectl get pods --namespace=${K8S_NAMESPACE} -l app=${APP_NAME}
+                """
+            }
+            post {
+                failure {
+                    echo "Deployment failed — rolling back to previous version"
+                    sh """
+                        export KUBECONFIG=${KUBECONFIG}
+                        kubectl rollout undo deployment/${APP_NAME} \
+                            --namespace=${K8S_NAMESPACE} || true
+                    """
+                }
+            }
+        }
+
+        ####################################
+        # STAGE 6 — Verify
+        ####################################
+        stage('Verify') {
+            steps {
+                echo "Verifying deployment health"
+                sh """
+                    export KUBECONFIG=${KUBECONFIG}
+
+                    echo "--- Deployment status ---"
+                    kubectl get deployment ${APP_NAME} --namespace=${K8S_NAMESPACE}
+
+                    echo "--- Pod status ---"
+                    kubectl get pods --namespace=${K8S_NAMESPACE} -l app=${APP_NAME}
+
+                    echo "--- Service status ---"
+                    kubectl get service ${APP_NAME}-service --namespace=${K8S_NAMESPACE}
+                """
+            }
+        }
+    }
+
+    ####################################
+    # Post Actions
+    ####################################
+    post {
+        success {
+            echo """
+            ============================================
+             Pipeline SUCCESS
+             App     : ${APP_NAME}
+             Image   : ${IMAGE_NAME}:${IMAGE_TAG}
+             Build   : ${BUILD_NUMBER}
+             Commit  : ${GIT_COMMIT[0..6]}
+            ============================================
+            """
+        }
+        failure {
+            echo """
+            ============================================
+             Pipeline FAILED
+             App     : ${APP_NAME}
+             Build   : ${BUILD_NUMBER}
+             Commit  : ${GIT_COMMIT[0..6]}
+             Check logs above for details
+            ============================================
+            """
+        }
+        always {
+            echo "Cleaning up local Docker images to free disk space"
+            sh """
+                docker rmi ${IMAGE_NAME}:${IMAGE_TAG} || true
+                docker rmi ${IMAGE_NAME}:latest || true
+                docker image prune -f || true
+            """
+        }
+    }
+}

@@ -1,0 +1,19 @@
+# Terraform
+terraform/environments/dev/terraform.tfvars
+terraform/environments/staging/terraform.tfvars
+terraform/environments/prod/terraform.tfvars
+**/.terraform/
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+
+# Credentials
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

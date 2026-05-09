@@ -1,0 +1,45 @@
+####################################
+# Project
+####################################
+project_name = "devops-challenge"
+environment  = "dev"
+app_name     = "sample-app"
+
+####################################
+# AWS
+####################################
+aws_region        = "us-east-1"
+availability_zone = "us-east-1a"
+
+####################################
+# Networking
+####################################
+vpc_cidr           = "10.0.0.0/16"
+public_subnet_cidr = "10.0.1.0/24"
+allowed_ssh_cidrs  = ["0.0.0.0/0"]
+
+####################################
+# EC2
+####################################
+ami_id        = "ami-0c7217cdde317cfec"
+instance_type = "t2.large"
+key_name      = "your-ec2-key-pair-name"
+volume_size   = 30
+
+####################################
+# Jenkins
+####################################
+jenkins_admin_user     = "admin"
+jenkins_admin_password = "CHANGE_ME_BEFORE_APPLY"
+
+####################################
+# DockerHub
+####################################
+dockerhub_username = "YOUR_DOCKERHUB_USERNAME"
+dockerhub_token    = "CHANGE_ME_BEFORE_APPLY"
+
+####################################
+# GitHub
+####################################
+github_repo_url = "https://github.com/YOUR_USERNAME/YOUR_REPO.git"
+github_token    = "CHANGE_ME_BEFORE_APPLY"
