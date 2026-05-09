@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -uo pipefail
 exec > >(tee /var/log/userdata.log | logger -t userdata -s 2>/dev/console) 2>&1
 
 echo "=========================================="
@@ -39,8 +39,6 @@ apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
 
 systemctl enable docker
 systemctl start docker
-
-# Allow jenkins user to run docker (added after jenkins install below)
 echo "--- Docker installed ---"
 
 ####################################
@@ -237,18 +235,17 @@ wget -q https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amaz
   -O /tmp/amazon-cloudwatch-agent.deb
 dpkg -i /tmp/amazon-cloudwatch-agent.deb
 
-cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
+mkdir -p /opt/aws/amazon-cloudwatch-agent/etc
+
+tee /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json > /dev/null << 'CWAGENT'
 {
   "agent": {
     "metrics_collection_interval": 60,
-    "run_as_user": "root",
-    "logfile": "/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log"
+    "run_as_user": "root"
   },
   "metrics": {
     "append_dimensions": {
-      "InstanceId": "$${aws:InstanceId}",
-      "Environment": "${environment}",
-      "Project": "${project_name}"
+      "InstanceId": "${aws:InstanceId}"
     },
     "metrics_collected": {
       "cpu": {
@@ -261,13 +258,9 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
         "metrics_collection_interval": 60
       },
       "disk": {
-        "measurement": ["used_percent", "inodes_free"],
+        "measurement": ["used_percent"],
         "metrics_collection_interval": 60,
         "resources": ["/"]
-      },
-      "netstat": {
-        "measurement": ["tcp_established", "tcp_time_wait"],
-        "metrics_collection_interval": 60
       }
     }
   },
@@ -277,19 +270,19 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
         "collect_list": [
           {
             "file_path": "/var/log/syslog",
-            "log_group_name": "/${project_name}/${environment}/syslog",
+            "log_group_name": "/devops-challenge/dev/syslog",
             "log_stream_name": "{instance_id}",
             "timezone": "UTC"
           },
           {
             "file_path": "/var/log/userdata.log",
-            "log_group_name": "/${project_name}/${environment}/userdata",
+            "log_group_name": "/devops-challenge/dev/userdata",
             "log_stream_name": "{instance_id}",
             "timezone": "UTC"
           },
           {
             "file_path": "/var/log/jenkins/jenkins.log",
-            "log_group_name": "/${project_name}/${environment}/jenkins",
+            "log_group_name": "/devops-challenge/dev/jenkins",
             "log_stream_name": "{instance_id}",
             "timezone": "UTC"
           }
@@ -298,7 +291,7 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
     }
   }
 }
-EOF
+CWAGENT
 
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
   -a fetch-config \
@@ -321,7 +314,7 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
 
 # Prometheus ConfigMap
-cat > /tmp/prometheus-config.yaml << 'EOF'
+cat > /tmp/prometheus-config.yaml << EOF
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -342,13 +335,6 @@ data:
         static_configs:
           - targets: ['${app_name}-service.default.svc.cluster.local:80']
         metrics_path: '/metrics'
-
-      - job_name: 'k3s-nodes'
-        static_configs:
-          - targets: ['localhost:10250']
-        scheme: https
-        tls_config:
-          insecure_skip_verify: true
 EOF
 kubectl apply -f /tmp/prometheus-config.yaml
 
@@ -395,7 +381,7 @@ spec:
 EOF
 kubectl apply -f /tmp/prometheus-deployment.yaml
 
-# Prometheus Service (NodePort so it's accessible from outside)
+# Prometheus Service
 cat > /tmp/prometheus-service.yaml << 'EOF'
 apiVersion: v1
 kind: Service
@@ -456,6 +442,7 @@ spec:
 EOF
 kubectl apply -f /tmp/grafana-deployment.yaml
 
+# Grafana Service
 cat > /tmp/grafana-service.yaml << 'EOF'
 apiVersion: v1
 kind: Service
@@ -481,7 +468,7 @@ echo "--- Prometheus and Grafana deployed ---"
 ####################################
 echo "=========================================="
 echo " Bootstrap complete: $(date)"
-echo " Jenkins  : http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):8080"
+echo " Jenkins   : http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):8080"
 echo " Prometheus: http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):30090"
-echo " Grafana  : http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):30030"
+echo " Grafana   : http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4):30030"
 echo "=========================================="
