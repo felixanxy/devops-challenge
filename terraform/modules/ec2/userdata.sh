@@ -237,7 +237,7 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
   },
   "metrics": {
     "append_dimensions": {
-      "InstanceId": "\${aws:InstanceId}",
+      "InstanceId": "$${aws:InstanceId}",
       "Environment": "${environment}",
       "Project": "${project_name}"
     },

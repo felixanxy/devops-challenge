@@ -1,29 +1,14 @@
-output "server_public_ip" {
-  description = "Public IP of the server"
-  value       = module.ec2.public_ip
+output "instance_profile_name" {
+  description = "Name of the IAM instance profile to attach to the EC2 instance"
+  value       = aws_iam_instance_profile.ec2_profile.name
 }
 
-output "jenkins_url" {
-  description = "Jenkins UI URL"
-  value       = module.ec2.jenkins_url
+output "ec2_role_name" {
+  description = "Name of the IAM role attached to the EC2 instance"
+  value       = aws_iam_role.ec2_role.name
 }
 
-output "prometheus_url" {
-  description = "Prometheus UI URL"
-  value       = module.ec2.prometheus_url
-}
-
-output "grafana_url" {
-  description = "Grafana UI URL"
-  value       = module.ec2.grafana_url
-}
-
-output "vpc_id" {
-  description = "VPC ID"
-  value       = module.networking.vpc_id
-}
-
-output "instance_id" {
-  description = "EC2 instance ID"
-  value       = module.ec2.instance_id
+output "ec2_role_arn" {
+  description = "ARN of the IAM role attached to the EC2 instance"
+  value       = aws_iam_role.ec2_role.arn
 }

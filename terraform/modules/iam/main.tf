@@ -1,82 +1,103 @@
 ####################################
-# Terraform & Provider Configuration
+# IAM Role for EC2
 ####################################
-terraform {
-  required_version = ">= 1.5.0"
+resource "aws_iam_role" "ec2_role" {
+  name        = "${var.project_name}-${var.environment}-ec2-role"
+  description = "IAM role for EC2 instance - grants CloudWatch access"
 
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-  }
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
 
-  backend "s3" {
-    bucket         = "devops-challenge-terraform-state"
-    key            = "dev/terraform.tfstate"
-    region         = "us-east-1"
-    dynamodb_table = "devops-challenge-terraform-locks"
-    encrypt        = true
-  }
-}
-
-provider "aws" {
-  region = var.aws_region
-
-  default_tags {
-    tags = {
-      Environment = var.environment
-      Project     = var.project_name
-      ManagedBy   = "terraform"
-    }
+  tags = {
+    Name        = "${var.project_name}-${var.environment}-ec2-role"
+    Environment = var.environment
+    Project     = var.project_name
+    ManagedBy   = "terraform"
   }
 }
 
 ####################################
-# Networking Module
+# Attach AWS Managed CloudWatch Policy
 ####################################
-module "networking" {
-  source = "../../modules/networking"
-
-  project_name       = var.project_name
-  environment        = var.environment
-  vpc_cidr           = var.vpc_cidr
-  public_subnet_cidr = var.public_subnet_cidr
-  availability_zone  = var.availability_zone
-  allowed_ssh_cidrs  = var.allowed_ssh_cidrs
+resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
+  role       = aws_iam_role.ec2_role.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
 }
 
 ####################################
-# IAM Module
+# Attach SSM Policy
 ####################################
-module "iam" {
-  source = "../../modules/iam"
-
-  project_name = var.project_name
-  environment  = var.environment
+resource "aws_iam_role_policy_attachment" "ssm_policy" {
+  role       = aws_iam_role.ec2_role.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
 ####################################
-# EC2 Module
+# Custom Policy - CloudWatch Logs & Metrics
 ####################################
-module "ec2" {
-  source = "../../modules/ec2"
+resource "aws_iam_role_policy" "cloudwatch_custom" {
+  name = "${var.project_name}-${var.environment}-cloudwatch-policy"
+  role = aws_iam_role.ec2_role.id
 
-  project_name          = var.project_name
-  environment           = var.environment
-  app_name              = var.app_name
-  ami_id                = var.ami_id
-  instance_type         = var.instance_type
-  subnet_id             = module.networking.public_subnet_id
-  security_group_id     = module.networking.security_group_id
-  instance_profile_name = module.iam.instance_profile_name
-  key_name              = var.key_name
-  volume_size           = var.volume_size
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "CloudWatchLogs"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+          "logs:DescribeLogStreams",
+          "logs:DescribeLogGroups"
+        ]
+        Resource = "arn:aws:logs:*:*:*"
+      },
+      {
+        Sid    = "CloudWatchMetrics"
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:PutMetricData",
+          "cloudwatch:GetMetricStatistics",
+          "cloudwatch:ListMetrics"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "EC2DescribeForAgent"
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeVolumes",
+          "ec2:DescribeTags"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
 
-  jenkins_admin_user     = var.jenkins_admin_user
-  jenkins_admin_password = var.jenkins_admin_password
-  dockerhub_username     = var.dockerhub_username
-  dockerhub_token        = var.dockerhub_token
-  github_repo_url        = var.github_repo_url
-  github_token           = var.github_token
+####################################
+# Instance Profile (attaches role to EC2)
+####################################
+resource "aws_iam_instance_profile" "ec2_profile" {
+  name = "${var.project_name}-${var.environment}-ec2-profile"
+  role = aws_iam_role.ec2_role.name
+
+  tags = {
+    Name        = "${var.project_name}-${var.environment}-ec2-profile"
+    Environment = var.environment
+    Project     = var.project_name
+    ManagedBy   = "terraform"
+  }
 }

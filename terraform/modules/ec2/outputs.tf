@@ -1,29 +1,29 @@
-output "server_public_ip" {
-  description = "Public IP of the server"
-  value       = module.ec2.public_ip
+output "instance_id" {
+  description = "ID of the EC2 instance"
+  value       = aws_instance.main.id
+}
+
+output "public_ip" {
+  description = "Elastic public IP of the EC2 instance"
+  value       = aws_eip.main.public_ip
+}
+
+output "private_ip" {
+  description = "Private IP of the EC2 instance"
+  value       = aws_instance.main.private_ip
 }
 
 output "jenkins_url" {
-  description = "Jenkins UI URL"
-  value       = module.ec2.jenkins_url
+  description = "URL to access Jenkins"
+  value       = "http://${aws_eip.main.public_ip}:8080"
 }
 
 output "prometheus_url" {
-  description = "Prometheus UI URL"
-  value       = module.ec2.prometheus_url
+  description = "URL to access Prometheus"
+  value       = "http://${aws_eip.main.public_ip}:30090"
 }
 
 output "grafana_url" {
-  description = "Grafana UI URL"
-  value       = module.ec2.grafana_url
-}
-
-output "vpc_id" {
-  description = "VPC ID"
-  value       = module.networking.vpc_id
-}
-
-output "instance_id" {
-  description = "EC2 instance ID"
-  value       = module.ec2.instance_id
+  description = "URL to access Grafana"
+  value       = "http://${aws_eip.main.public_ip}:30030"
 }
